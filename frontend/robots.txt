@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://raghavendrapara.github.io/invest-india/sitemap.xml
