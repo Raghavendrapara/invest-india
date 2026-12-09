@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: Pehla Nivesh Sandbox API
+  version: 0.1.0
+  description: |
+    Contract shared by the in-browser mock (frontend/js/api/mock.js) and the
+    Spring Boot backend (backend/). SIMULATION ONLY: synthetic data, no real
+    money, no real identity data. Amounts are integer rupees.
+
+    Granularity: children are not stored one by one. A cohort is
+    (district, birthYear). Money moves in cohort batches (the way bulk credit
+    files go to a record-keeping agency). A child's sandbox ID is derived:
+    SIM-<DISTRICT_CODE>-<BIRTH_YEAR>-<SERIAL>, e.g. SIM-BR-ARAR-2019-000123.
+servers:
+  - url: /api
+paths:
+  /districts:
+    get:
+      summary: Synthetic district reference data
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/District" } } } } }
+  /campaigns/quote:
+    post:
+      summary: Price a targeting rule without committing
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignRequest" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Quote" } } } }
+        "400": { description: Validation error }
+  /campaigns:
+    get:
+      summary: List campaigns
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Campaign" } } } } }
+    post:
+      summary: Create a pledged (not yet disbursed) campaign
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignRequest" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+  /campaigns/{id}/disburse:
+    post:
+      summary: Send cohort credit batches to the (mock) record-keeping agency
+      description: |
+        Idempotent. Re-sending the same Idempotency-Key returns the original
+        result with replayed=true and creates no new ledger entries. Batches
+        the agency rejected can be retried with a new key; already-confirmed
+        batches are never credited twice (enforced per cohort batch id).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DisbursementResult" } } } }
+  /ledger:
+    get:
+      summary: Double-entry ledger lines
+      parameters:
+        - { name: campaignId, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LedgerEntry" } } } } }
+  /reconciliation:
+    get:
+      summary: Compare internal ledger against the agency's confirmations
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReconciliationReport" } } } }
+  /dashboard:
+    get:
+      summary: Public transparency totals
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
+  /children/sample:
+    get:
+      summary: A few valid sandbox child IDs to try
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: string } } } } }
+  /children/{simId}:
+    get:
+      summary: Look up a sandbox child account and its gifts
+      parameters: [ { name: simId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ChildAccount" } } } }
+        "404": { description: Not a valid sandbox ID }
+  /children/{simId}/claim:
+    post:
+      summary: Guardian claims (activates) a dormant account
+      parameters: [ { name: simId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ChildAccount" } } } }
+  /pledges:
+    get:
+      summary: List intent pledges
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Pledge" } } } } }
+    post:
+      summary: Record a non-binding intent to fund, if rules allowed it
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Pledge" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Pledge" } } } }
+  /admin/reset:
+    post:
+      summary: Sandbox only. Wipe all state.
+      responses:
+        "204": { description: Reset }
+components:
+  schemas:
+    District:
+      type: object
+      properties:
+        code: { type: string, example: BR-ARAR }
+        name: { type: string }
+        state: { type: string }
+        aspirational: { type: boolean }
+        developmentIndex: { type: integer, description: "0-100, synthetic; lower = more deprived" }
+        baselineClaimRate: { type: number, description: "Synthetic share of guardians who would claim unprompted" }
+        childrenByBirthYear: { type: object, additionalProperties: { type: integer } }
+    CampaignRequest:
+      type: object
+      required: [sponsorName, amountPerChild, birthYearFrom, birthYearTo]
+      properties:
+        sponsorName: { type: string }
+        amountPerChild: { type: integer, minimum: 1 }
+        birthYearFrom: { type: integer }
+        birthYearTo: { type: integer }
+        aspirationalOnly: { type: boolean, default: false }
+        maxDevelopmentIndex: { type: integer, nullable: true }
+        states: { type: array, items: { type: string } }
+        budgetCap: { type: integer, nullable: true, description: "If set, most-deprived districts are funded first" }
+    CohortAllocation:
+      type: object
+      properties:
+        districtCode: { type: string }
+        birthYear: { type: integer }
+        children: { type: integer }
+        amount: { type: integer }
+    Quote:
+      type: object
+      properties:
+        eligibleChildren: { type: integer }
+        fundedChildren: { type: integer }
+        totalCost: { type: integer }
+        districtsCovered: { type: integer }
+        allocations: { type: array, items: { $ref: "#/components/schemas/CohortAllocation" } }
+    Campaign:
+      allOf:
+        - $ref: "#/components/schemas/Quote"
+        - type: object
+          properties:
+            id: { type: string }
+            request: { $ref: "#/components/schemas/CampaignRequest" }
+            status: { type: string, enum: [PLEDGED, PARTIALLY_DISBURSED, DISBURSED] }
+            createdAt: { type: string, format: date-time }
+    DisbursementResult:
+      type: object
+      properties:
+        campaignId: { type: string }
+        idempotencyKey: { type: string }
+        replayed: { type: boolean }
+        batchesSent: { type: integer }
+        batchesConfirmed: { type: integer }
+        batchesRejected: { type: integer }
+        batchesSkippedAlreadyConfirmed: { type: integer }
+        amountConfirmed: { type: integer }
+    LedgerEntry:
+      type: object
+      properties:
+        id: { type: string }
+        txnId: { type: string, description: "Both legs of a transfer share a txnId" }
+        campaignId: { type: string }
+        batchId: { type: string, description: "campaignId:districtCode:birthYear" }
+        account: { type: string, example: "COHORT:BR-ARAR:2019" }
+        direction: { type: string, enum: [DEBIT, CREDIT] }
+        amount: { type: integer }
+        at: { type: string, format: date-time }
+    ReconciliationReport:
+      type: object
+      properties:
+        ledgerCreditTotal: { type: integer }
+        agencyConfirmedTotal: { type: integer }
+        balanced: { type: boolean }
+        debitCreditBalanced: { type: boolean }
+        rejectedBatches: { type: array, items: { type: object, properties: { batchId: { type: string }, reason: { type: string } } } }
+    Dashboard:
+      type: object
+      properties:
+        pledged: { type: integer }
+        disbursed: { type: integer }
+        childrenFunded: { type: integer }
+        childrenClaimed: { type: integer }
+        campaigns: { type: integer }
+        byDistrict:
+          type: array
+          items:
+            type: object
+            properties:
+              districtCode: { type: string }
+              name: { type: string }
+              aspirational: { type: boolean }
+              childrenFunded: { type: integer }
+              childrenClaimed: { type: integer }
+              disbursed: { type: integer }
+    ChildAccount:
+      type: object
+      properties:
+        simId: { type: string }
+        districtCode: { type: string }
+        districtName: { type: string }
+        birthYear: { type: integer }
+        status: { type: string, enum: [DORMANT, CLAIMED] }
+        gifts: { type: array, items: { type: object, properties: { campaignId: { type: string }, sponsorName: { type: string }, amount: { type: integer } } } }
+        balance: { type: integer }
+    Pledge:
+      type: object
+      required: [name, kind, amountPerChild]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [INDIVIDUAL, COMPANY_CSR, FOUNDATION] }
+        amountPerChild: { type: integer }
+        targetNote: { type: string }
+        createdAt: { type: string, format: date-time }
