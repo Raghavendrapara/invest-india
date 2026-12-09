@@ -1,0 +1,14 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: pehla-nivesh-sandbox
+sandbox:
+  # Origins allowed to call the API from a browser (the GitHub Pages site and local dev).
+  # Comma-separated; override with SANDBOX_CORS_ORIGINS.
+  cors-origins: https://raghavendrapara.github.io,http://localhost:8765,http://127.0.0.1:8765
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
